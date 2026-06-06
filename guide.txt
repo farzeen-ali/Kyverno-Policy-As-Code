@@ -1,0 +1,146 @@
+Verify Docker:
+docker --version
+sudo systemctl status docker
+
+Install kubectl:
+curl -LO "https://dl.k8s.io/release/$(curl -L -s https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl"
+chmod +x kubectl
+sudo mv kubectl /usr/local/bin/
+
+Verify:
+kubectl version --client
+
+Install Minikube:
+curl -LO https://storage.googleapis.com/minikube/releases/latest/minikube-linux-amd64
+chmod +x minikube-linux-amd64
+sudo mv minikube-linux-amd64 /usr/local/bin/minikube
+
+Verify:
+minikube version
+
+Start Kubernetes Cluster:
+minikube start \
+  --driver=docker \
+  --container-runtime=containerd \
+  --kubernetes-version=v1.31.0 \
+  --cpus=2 \
+  --memory=4096
+  
+Verify Cluster:
+kubectl get nodes
+
+Verify Kubernetes Pods:
+kubectl get pods -A
+
+Install Kyverno:
+kubectl create -f https://github.com/kyverno/kyverno/releases/latest/download/install.yaml
+
+Verify Kyverno:
+kubectl get pods -n kyverno
+
+insecure-deployment.yaml:
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nginx-root
+
+spec:
+  replicas: 1
+
+  selector:
+    matchLabels:
+      app: nginx-root
+
+  template:
+    metadata:
+      labels:
+        app: nginx-root
+
+    spec:
+      containers:
+      - name: nginx
+        image: nginx
+
+
+Deploy Before Policy:
+kubectl apply -f insecure-deployment.yaml
+
+Check:
+kubectl get pods
+
+non-root.yaml:
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+
+metadata:
+  name: require-non-root
+
+spec:
+  validationFailureAction: Enforce
+  background: true
+
+  rules:
+    - name: check-root-user
+
+      match:
+        any:
+        - resources:
+            kinds:
+            - Pod
+
+      validate:
+        message: "Containers must not run as root."
+
+        pattern:
+          spec:
+            securityContext:
+              runAsNonRoot: true
+              
+              
+Apply Policy:
+kubectl apply -f require-non-root.yaml
+
+Verify:
+kubectl get clusterpolicy
+
+
+Remove Old Deployment:
+kubectl delete deployment nginx-root   
+
+Try Deploying Again:
+kubectl apply -f insecure-deployment.yaml
+              
+secure-deployment.yaml:
+apiVersion: apps/v1
+kind: Deployment
+
+metadata:
+  name: nginx-secure
+
+spec:
+  replicas: 1
+
+  selector:
+    matchLabels:
+      app: nginx-secure
+
+  template:
+    metadata:
+      labels:
+        app: nginx-secure
+
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+
+      containers:
+      - name: nginx
+        image: nginxinc/nginx-unprivileged
+        
+        
+Deploy Secure Version:
+kubectl apply -f secure-deployment.yaml
+Verify:
+kubectl get pods
+
